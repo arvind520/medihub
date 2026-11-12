@@ -1,331 +1,463 @@
-/**
- * FILE: server/src/routes/event.routes.js
- * PURPOSE: API endpoints for creating and viewing events.
- */
 import { Router } from "express";
-import { getAuth } from "@clerk/express";
+import crypto from "crypto";
+import Razorpay from "razorpay";
+import { getAuth } from "../middleware/auth.js";
 import Event from "../models/Event.js";
 import User from "../models/User.js";
 import { getIO } from "../config/socket.js";
-import Razorpay from "razorpay";
-import crypto from "crypto";
 
 const router = Router();
-// Initialize Razorpay (if not already done globally)
-const razorpay = new Razorpay({
-  key_id: process.env.RAZORPAY_KEY_ID,
-  key_secret: process.env.RAZORPAY_KEY_SECRET,
-});
+const razorpay =
+  process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET
+    ? new Razorpay({
+        key_id: process.env.RAZORPAY_KEY_ID,
+        key_secret: process.env.RAZORPAY_KEY_SECRET,
+      })
+    : null;
 
-/**
- * POST /api/events
- * PROTECTED: Only patients can create events.
- */
+const getAccount = (req) => getAuth(req).userId;
+const getBookingAmount = (hours) => 199 + (hours - 2) * 100;
+const safeEventForHelper = (event) => {
+  const result = event.toObject ? event.toObject() : { ...event };
+  delete result.meetingCode;
+  return result;
+};
+const emit = (room, eventName, payload) => {
+  try {
+    getIO().to(room).emit(eventName, payload);
+  } catch (error) {
+    console.error(`Socket emit failed (${eventName}):`, error.message);
+  }
+};
+
 router.post("/", async (req, res, next) => {
   try {
-    // clerkMiddleware() (see server.js) already ran and attached req.auth.
-    // getAuth(req) is the supported way to read it — `req.auth` is a function
-    // in @clerk/express v2, so `req.auth.userId` would be undefined.
-    const { userId: clerkId } = getAuth(req);
-    if (!clerkId) {
-      return res.status(401).json({ success: false, error: "Unauthorized" });
+    const accountId = getAccount(req);
+    if (!accountId) return res.status(401).json({ error: "Unauthorized" });
+    const user = await User.findOne({ accountId });
+    if (!user || user.role !== "patient") {
+      return res.status(403).json({ error: "Only patients can create requests." });
     }
 
-    // 1. Verify user exists and is a patient
-    const user = await User.findOne({ clerkId });
-    if (!user) return res.status(404).json({ error: "User not found" });
-
-    if (user.role !== "patient") {
-      return res.status(403).json({ error: "Only patients can create events" });
-    }
-
-    // 2. Extract data from request body
     const { hospitalName, date, durationHours, requirements, notes } = req.body;
-
-    // 3. Basic validation
-    if (!hospitalName || !date || !requirements || requirements.length === 0) {
-      return res.status(400).json({ error: "Please fill all required fields" });
+    const hours = Number(durationHours);
+    if (
+      typeof hospitalName !== "string" ||
+      !hospitalName.trim() ||
+      hospitalName.trim().length > 160 ||
+      !date ||
+      !Number.isFinite(new Date(date).getTime()) ||
+      !Number.isInteger(hours) ||
+      hours < 2 ||
+      hours > 12 ||
+      !Array.isArray(requirements) ||
+      requirements.length === 0 ||
+      requirements.some(
+        (item) => !["queue", "doctor", "guide", "medicine", "paperwork"].includes(item),
+      )
+    ) {
+      return res.status(400).json({ error: "Enter valid request details (minimum 2 hours)." });
     }
 
-    // 4. Create the event in MongoDB
-    const newEvent = await Event.create({
-      patientId: clerkId,
-      hospitalName,
+    const event = await Event.create({
+      patientId: accountId,
+      hospitalName: hospitalName.trim(),
       date: new Date(date),
-      durationHours: durationHours || 2,
+      durationHours: hours,
+      amount: getBookingAmount(hours),
       requirements,
-      notes,
+      notes: typeof notes === "string" ? notes.trim().slice(0, 2000) : "",
+      status: "pending_payment",
     });
 
-    res.status(201).json({ success: true, event: newEvent });
-  } catch (err) {
-    next(err);
+    emit("admins", "event:created", {
+      event: { ...event.toObject(), meetingCode: undefined },
+    });
+    res.status(201).json({ success: true, event });
+  } catch (error) {
+    next(error);
   }
 });
 
-/**
- * GET /api/events/mine
- * PROTECTED: Fetches events created by the logged-in patient.
- */
 router.get("/mine", async (req, res, next) => {
   try {
-    const { userId: clerkId } = getAuth(req);
-    if (!clerkId) {
-      return res.status(401).json({ success: false, error: "Unauthorized" });
-    }
-
-    // Find all events for this patient, newest first
-    const events = await Event.find({ patientId: clerkId }).sort({
-      createdAt: -1,
-    });
-
+    const accountId = getAccount(req);
+    if (!accountId) return res.status(401).json({ error: "Unauthorized" });
+    const events = await Event.find({ patientId: accountId }).sort({ createdAt: -1 });
     res.json({ success: true, events });
-  } catch (err) {
-    next(err);
+  } catch (error) {
+    next(error);
   }
 });
 
-/**
- * GET /api/events/open
- * PROTECTED: Fetches all 'open' events for helpers to see.
- */
+router.patch("/:id", async (req, res, next) => {
+  try {
+    const accountId = getAccount(req);
+    if (!accountId) return res.status(401).json({ error: "Unauthorized" });
+    const { hospitalName, date, durationHours, requirements, notes } = req.body;
+    const hours = Number(durationHours);
+    if (
+      typeof hospitalName !== "string" ||
+      !hospitalName.trim() ||
+      hospitalName.trim().length > 160 ||
+      !date ||
+      !Number.isFinite(new Date(date).getTime()) ||
+      !Number.isInteger(hours) ||
+      hours < 2 ||
+      hours > 12 ||
+      !Array.isArray(requirements) ||
+      requirements.length === 0 ||
+      requirements.some(
+        (item) => !["queue", "doctor", "guide", "medicine", "paperwork"].includes(item),
+      )
+    ) {
+      return res.status(400).json({ error: "Enter valid request details (minimum 2 hours)." });
+    }
+
+    const event = await Event.findOneAndUpdate(
+      { _id: req.params.id, patientId: accountId, status: "pending_payment" },
+      {
+        hospitalName: hospitalName.trim(),
+        date: new Date(date),
+        durationHours: hours,
+        amount: getBookingAmount(hours),
+        requirements,
+        notes: typeof notes === "string" ? notes.trim().slice(0, 2000) : "",
+        razorpayOrderId: null,
+      },
+      { new: true, runValidators: true },
+    );
+    if (!event) return res.status(404).json({ error: "Pending request not found." });
+    res.json({ success: true, event });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.get("/open", async (req, res, next) => {
   try {
-    const { userId: clerkId } = getAuth(req);
-    if (!clerkId) return res.status(401).json({ error: "Unauthorized" });
-
-    // 1. Verify user is a helper
-    const user = await User.findOne({ clerkId });
-    if (!user || user.role !== "helper") {
-      return res.status(403).json({ error: "Only helpers can view this feed" });
+    const accountId = getAccount(req);
+    if (!accountId) return res.status(401).json({ error: "Unauthorized" });
+    const helper = await User.findOne({ accountId });
+    if (!helper || helper.role !== "helper") {
+      return res.status(403).json({ error: "Only helpers can view available jobs." });
     }
-    // 👇 ADD THIS CHECK 👇
-    if (!user.isApproved) {
-      return res
-        .status(403)
-        .json({ error: "Your account is pending admin approval." });
+    if (!helper.isApproved) {
+      return res.status(403).json({ error: "Your account is pending admin approval." });
     }
 
-    // 2. Find all open events, sorted by date (soonest first)
-    const events = await Event.find({ status: "open" }).sort({ date: 1 });
-
+    const events = await Event.find({ status: "open" })
+      .select("-meetingCode")
+      .sort({ date: 1 });
     res.json({ success: true, events });
-  } catch (err) {
-    next(err);
+  } catch (error) {
+    next(error);
   }
 });
 
-/**
- * POST /api/events/:id/accept
- * PROTECTED: Allows a helper to claim an open event.
- */
-router.post("/:id/accept", async (req, res, next) => {
-  try {
-    const { userId: clerkId } = getAuth(req);
-    if (!clerkId) return res.status(401).json({ error: "Unauthorized" });
-
-    // 1. Verify user is a helper
-    const user = await User.findOne({ clerkId });
-    if (!user || user.role !== "helper") {
-      return res.status(403).json({ error: "Only helpers can accept events" });
-    }
-
-    // 👇 ADD THIS CHECK 👇
-    if (!user.isApproved) {
-      return res
-        .status(403)
-        .json({ error: "Your account is pending admin approval." });
-    }
-
-    // 2. Find the event and update it atomically.
-    // We use findOneAndUpdate with { status: "open" } in the query.
-    // This prevents two helpers from accepting the same event at the exact same millisecond.
-    const updatedEvent = await Event.findOneAndUpdate(
-      { _id: req.params.id, status: "open" }, // Condition: Must be open
-      {
-        status: "accepted",
-        helperId: clerkId,
-        helperPhone: user.phone,
-      },
-      { new: true }, // Return the updated document
-    );
-
-    if (!updatedEvent) {
-      return res.status(400).json({
-        error: "Event not found or already accepted by another helper.",
-      });
-    }
-
-    // 👇 ADD THIS SOCKET EMIT BLOCK 👇
-    try {
-      const io = getIO();
-      // Emit to the patient's room
-      io.to(updatedEvent.patientId).emit("event:accepted", {
-        message: "A helper has accepted your request!",
-        event: updatedEvent,
-      });
-    } catch (err) {
-      console.error("Socket emit failed:", err.message);
-    }
-    // 👆
-
-    res.json({ success: true, event: updatedEvent });
-  } catch (err) {
-    next(err);
-  }
-});
-/**
- * PATCH /api/events/:id/complete
- * PROTECTED: Marks an accepted event as completed. Only the assigned helper can do this.
- */
-router.patch("/:id/complete", async (req, res, next) => {
-  try {
-    // 👇 FIX: Use getAuth(req) instead of req.auth.userId
-    const { userId: clerkId } = getAuth(req);
-    if (!clerkId) return res.status(401).json({ error: "Unauthorized" });
-
-    // 1. Find the event
-    const event = await Event.findById(req.params.id);
-    if (!event) return res.status(404).json({ error: "Event not found" });
-
-    // 2. Ensure the person trying to complete it is the assigned helper
-    if (event.helperId !== clerkId) {
-      return res
-        .status(403)
-        .json({ error: "You are not assigned to this event" });
-    }
-
-    // 3. Ensure the event is actually in 'accepted' status
-    if (event.status !== "accepted") {
-      return res
-        .status(400)
-        .json({ error: "Event cannot be completed from its current status" });
-    }
-
-    // 4. Mark it completed
-    event.status = "completed";
-    await event.save();
-
-    // 5. Emit real-time update to the patient
-    try {
-      const io = getIO();
-      io.to(event.patientId).emit("event:completed", {
-        message: "Your helper has marked the job as completed!",
-        event,
-      });
-    } catch (err) {
-      console.error("Socket emit failed:", err.message);
-    }
-
-    res.json({ success: true, event });
-  } catch (err) {
-    next(err);
-  }
-});
-
-/**
- * GET /api/events/helper/active
- * PROTECTED: Fetches events assigned to the logged-in helper.
- */
 router.get("/helper/active", async (req, res, next) => {
   try {
-    const { userId: clerkId } = getAuth(req);
-    if (!clerkId) return res.status(401).json({ error: "Unauthorized" });
-
+    const accountId = getAccount(req);
+    if (!accountId) return res.status(401).json({ error: "Unauthorized" });
     const events = await Event.find({
-      helperId: clerkId,
+      helperId: accountId,
       status: { $in: ["accepted", "ongoing"] },
     }).sort({ date: 1 });
-
-    // Fetch the patient details for these events securely
-    const eventsWithPatientInfo = await Promise.all(
-      events.map(async (ev) => {
-        // We find the patient user based on the event's patientId (which is their clerkId)
-        const patient = await User.findOne({ clerkId: ev.patientId });
-
-        // Convert the Mongoose document to a plain object so we can add a field
-        const evObj = ev.toObject();
-
-        // Attach the patient's phone (or fallback if not found)
-        evObj.patientPhone = patient?.phone || "Phone not provided";
-
-        return evObj;
+    const eventsWithContacts = await Promise.all(
+      events.map(async (event) => {
+        const patient = await User.findOne({ accountId: event.patientId }).select("phone");
+        const safeEvent = safeEventForHelper(event);
+        safeEvent.patientPhone = patient?.phone || null;
+        return safeEvent;
       }),
     );
-
-    res.json({ success: true, events: eventsWithPatientInfo });
-  } catch (err) {
-    next(err);
+    res.json({ success: true, events: eventsWithContacts });
+  } catch (error) {
+    next(error);
   }
 });
 
-/**
- * POST /api/events/:id/cancel
- * PROTECTED: Patient cancels an accepted event. Refunds money, penalizes helper.
- */
-router.post("/:id/cancel", async (req, res, next) => {
+router.get("/helper/history", async (req, res, next) => {
   try {
-    const { userId: clerkId } = getAuth(req);
-    if (!clerkId) return res.status(401).json({ error: "Unauthorized" });
+    const accountId = getAccount(req);
+    if (!accountId) return res.status(401).json({ error: "Unauthorized" });
+    const events = await Event.find({
+      helperId: accountId,
+      status: { $in: ["completed", "cancelled"] },
+    })
+      .select("-meetingCode")
+      .sort({ updatedAt: -1 })
+      .limit(100);
+    res.json({ success: true, events });
+  } catch (error) {
+    next(error);
+  }
+});
 
-    const event = await Event.findById(req.params.id);
-    if (!event) return res.status(404).json({ error: "Event not found" });
-
-    // Only the patient who created it can cancel
-    if (event.patientId !== clerkId) {
-      return res.status(403).json({ error: "Forbidden" });
+router.post("/:id/accept", async (req, res, next) => {
+  try {
+    const accountId = getAccount(req);
+    if (!accountId) return res.status(401).json({ error: "Unauthorized" });
+    const helper = await User.findOne({ accountId });
+    if (!helper || helper.role !== "helper") {
+      return res.status(403).json({ error: "Only helpers can accept requests." });
+    }
+    if (!helper.isApproved) {
+      return res.status(403).json({ error: "Your account is pending admin approval." });
     }
 
-    if (event.status !== "accepted") {
-      return res.status(400).json({ error: "Can only cancel accepted events" });
+    const offeredEvent = await Event.findById(req.params.id).select("durationHours status");
+    if (!offeredEvent || offeredEvent.status !== "open") {
+      return res.status(409).json({ error: "Request is no longer available." });
+    }
+    const acceptedAt = new Date();
+    const event = await Event.findOneAndUpdate(
+      { _id: req.params.id, status: "open" },
+      {
+        status: "accepted",
+        helperId: accountId,
+        helperPhone: helper.phone,
+        acceptedAt,
+        endsAt: null,
+      },
+      { new: true },
+    );
+    if (!event) {
+      return res.status(409).json({ error: "Request is no longer available." });
     }
 
-    // 1. Trigger Razorpay Refund (if payment was made)
-    if (event.razorpayPaymentId) {
-      try {
-        // We refund the full amount
-        await razorpay.payments.refund(event.razorpayPaymentId, {
-          amount: event.amount * 100, // Razorpay expects paise
-          notes: { reason: "Helper no-show / patient cancellation" },
-        });
-        event.refundStatus = "processed";
-      } catch (refundErr) {
-        console.error("Razorpay Refund Failed:", refundErr);
-        // We still proceed with the cancellation in our DB even if Razorpay fails,
-        // but you would normally handle this discrepancy in a production app.
-        event.refundStatus = "failed";
-      }
-    }
-
-    // 2. Penalize the Helper (deduct ₹50 for abandoning the job)
-    if (event.helperId) {
-      await User.findOneAndUpdate(
-        { clerkId: event.helperId },
-        { $inc: { penaltyBalance: 50 } }, // Increment penalty by ₹50
-      );
-    }
-
-    // 3. Update event status
-    event.status = "cancelled";
-    await event.save();
-
-    // 4. Notify Helper via Socket
-    try {
-      const io = getIO();
-      io.to(event.helperId).emit("event:cancelled", {
-        message:
-          "A patient has cancelled the event. A ₹50 penalty has been applied to your account.",
-        event,
-      });
-    } catch (err) {}
-
-    res.json({
-      success: true,
-      message: "Event cancelled and refund initiated.",
+    const safeEvent = safeEventForHelper(event);
+    emit(event.patientId, "event:accepted", {
+      message: "A helper has accepted your request.",
       event,
     });
-  } catch (err) {
-    next(err);
+    emit(accountId, "event:accepted", {
+      message: "You accepted this request. The timer starts when the patient's code is verified.",
+      event: safeEvent,
+    });
+    emit("admins", "event:accepted", { event: safeEvent });
+    res.json({ success: true, event: safeEvent });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/:id/start", async (req, res, next) => {
+  try {
+    const accountId = getAccount(req);
+    if (!accountId) return res.status(401).json({ error: "Unauthorized" });
+    const { code } = req.body;
+    if (typeof code !== "string" || !/^\d{4}$/.test(code)) {
+      return res.status(400).json({ error: "Enter the 4-digit patient start code." });
+    }
+
+    const waitingEvent = await Event.findById(req.params.id).select(
+      "helperId status durationHours",
+    );
+    if (!waitingEvent) return res.status(404).json({ error: "Request not found." });
+    if (waitingEvent.helperId !== accountId) {
+      return res.status(403).json({ error: "You are not assigned to this request." });
+    }
+
+    const startedAt = new Date();
+    const event = await Event.findOneAndUpdate(
+      {
+        _id: req.params.id,
+        helperId: accountId,
+        status: "accepted",
+        meetingCode: code,
+      },
+      {
+        status: "ongoing",
+        startedAt,
+        endsAt: new Date(
+          startedAt.getTime() + waitingEvent.durationHours * 60 * 60 * 1000,
+        ),
+      },
+      { new: true },
+    );
+
+    if (!event) {
+      const current = await Event.findById(req.params.id).select(
+        "helperId status durationHours meetingCode",
+      );
+      if (!current) return res.status(404).json({ error: "Request not found." });
+      if (current.helperId !== accountId) {
+        return res.status(403).json({ error: "You are not assigned to this request." });
+      }
+      if (current.status !== "accepted") {
+        return res.status(409).json({ error: "Request is not waiting to be started." });
+      }
+      return res.status(400).json({ error: "That start code is incorrect." });
+    }
+
+    const safeEvent = safeEventForHelper(event);
+    emit(event.patientId, "event:started", { event });
+    emit(accountId, "event:started", { event: safeEvent });
+    emit("admins", "event:started", { event: safeEvent });
+    res.json({ success: true, event: safeEvent });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.patch("/:id/complete", async (req, res, next) => {
+  try {
+    const accountId = getAccount(req);
+    if (!accountId) return res.status(401).json({ error: "Unauthorized" });
+    const event = await Event.findOneAndUpdate(
+      { _id: req.params.id, helperId: accountId, status: "ongoing" },
+      { status: "completed", completedAt: new Date(), meetingCode: null },
+      { new: true },
+    );
+    if (!event) {
+      const existing = await Event.findById(req.params.id).select("helperId status");
+      if (!existing) return res.status(404).json({ error: "Request not found." });
+      if (existing.helperId !== accountId) {
+        return res.status(403).json({ error: "You are not assigned to this request." });
+      }
+      return res.status(400).json({ error: "Start the request with the patient's code before completing it." });
+    }
+    const safeEvent = safeEventForHelper(event);
+    emit(event.patientId, "event:completed", {
+      message: "Your helper has marked the request as completed.",
+      event,
+    });
+    emit(accountId, "event:completed", { event: safeEvent });
+    emit("admins", "event:completed", { event: safeEvent });
+    res.json({ success: true, event: safeEvent });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/:id/cancel", async (req, res, next) => {
+  try {
+    const accountId = getAccount(req);
+    if (!accountId) return res.status(401).json({ error: "Unauthorized" });
+    const { reasons, message = "" } = req.body;
+    const selectedReasons = Array.isArray(reasons)
+      ? [...new Set(reasons.filter((reason) => typeof reason === "string"))]
+      : [];
+    if (selectedReasons.length === 0 || selectedReasons.length > 8) {
+      return res.status(400).json({ error: "Select at least one cancellation reason." });
+    }
+    if (typeof message !== "string" || message.length > 1000) {
+      return res.status(400).json({ error: "Custom message must be 1000 characters or fewer." });
+    }
+
+    const existing = await Event.findById(req.params.id);
+    if (!existing) return res.status(404).json({ error: "Request not found." });
+    let cancelledBy;
+    let penaltyPercent = 0;
+    let chargedTo = null;
+    if (existing.patientId === accountId) {
+      cancelledBy = "patient";
+    } else if (existing.helperId === accountId) {
+      cancelledBy = "helper";
+    } else {
+      return res.status(403).json({ error: "You are not part of this request." });
+    }
+    if (!["pending_payment", "open", "accepted", "ongoing"].includes(existing.status)) {
+      return res.status(409).json({ error: "This request can no longer be cancelled." });
+    }
+    if (existing.status === "pending_payment" && cancelledBy !== "patient") {
+      return res.status(403).json({ error: "Only the patient can cancel an unpaid request." });
+    }
+
+    if (existing.status === "accepted" || existing.status === "ongoing") {
+      penaltyPercent =
+        existing.status === "ongoing"
+          ? existing.startedCancellationPenaltyPercent ?? 20
+          : existing.cancellationPenaltyPercent ?? 10;
+      chargedTo = cancelledBy === "patient" ? existing.patientId : existing.helperId;
+    }
+    const basePenaltyAmount = (existing.amount * penaltyPercent) / 100;
+    const adjustmentAmount = ["accepted", "ongoing"].includes(existing.status)
+      ? existing.adminPenaltyAdjustmentAmount || 0
+      : 0;
+    const penaltyAmount = Number(
+      Math.max(
+        0,
+        Math.min(
+          existing.amount,
+          basePenaltyAmount + adjustmentAmount,
+        ),
+      ).toFixed(2),
+    );
+    const appliedPenaltyPercent = existing.amount
+      ? Number(((penaltyAmount / existing.amount) * 100).toFixed(2))
+      : 0;
+    const event = await Event.findOneAndUpdate(
+      {
+        _id: existing._id,
+        status: existing.status,
+        ...(cancelledBy === "patient"
+          ? { patientId: accountId }
+          : { helperId: accountId }),
+      },
+      {
+        status: "cancelled",
+        cancellationBy: cancelledBy,
+        cancellationReasons: selectedReasons,
+        cancellationMessage: message.trim(),
+        appliedPenaltyPercent,
+        penaltyAmount,
+        penaltyChargedTo: chargedTo,
+        meetingCode: null,
+      },
+      { new: true },
+    );
+    if (!event) return res.status(409).json({ error: "Request status changed; reload and try again." });
+
+    if (cancelledBy === "helper" && chargedTo && penaltyAmount > 0) {
+      await User.updateOne({ accountId: chargedTo }, { $inc: { penaltyBalance: penaltyAmount } });
+    }
+
+    let refundMessage = "No refund was needed.";
+    if (event.razorpayPaymentId && razorpay) {
+      const refundAmount = Math.max(0, event.amount - (cancelledBy === "patient" ? penaltyAmount : 0));
+      try {
+        if (refundAmount > 0) {
+          await razorpay.payments.refund(event.razorpayPaymentId, {
+            amount: Math.round(refundAmount * 100),
+            notes: { reason: selectedReasons.join(", ").slice(0, 250) },
+          });
+        }
+        event.refundStatus = "processed";
+        await event.save();
+        refundMessage = `Refund of ₹${refundAmount} initiated.`;
+      } catch (refundError) {
+        console.error("Razorpay refund failed:", refundError.message);
+        event.refundStatus = "failed";
+        await event.save();
+        refundMessage = "Cancellation saved, but the refund failed and needs admin review.";
+      }
+    } else if (event.razorpayPaymentId) {
+      event.refundStatus = "failed";
+      await event.save();
+      refundMessage = "Cancellation saved; Razorpay is not configured, so the refund needs admin review.";
+    }
+
+    const chargedToRole =
+      chargedTo === event.patientId ? "patient" : chargedTo === event.helperId ? "helper" : null;
+    const patientMessage =
+      penaltyAmount > 0
+        ? `Request cancelled by ${cancelledBy}. ₹${penaltyAmount.toFixed(2)} penalty applied to the ${chargedToRole}.`
+        : `Request cancelled by ${cancelledBy}. No penalty was applied.`;
+    const helperMessage = patientMessage;
+    emit(event.patientId, "event:cancelled", { message: patientMessage, event });
+    if (event.helperId) {
+      emit(event.helperId, "event:cancelled", { message: helperMessage, event: safeEventForHelper(event) });
+    }
+    emit("admins", "event:cancelled", { event: safeEventForHelper(event) });
+    res.json({
+      success: true,
+      message: `${patientMessage} ${refundMessage}`,
+      event,
+    });
+  } catch (error) {
+    next(error);
   }
 });
 

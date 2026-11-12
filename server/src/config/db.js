@@ -7,6 +7,8 @@
  */
 import mongoose from "mongoose";
 
+mongoose.set("autoIndex", false);
+
 /**
  * connectDB — establishes MongoDB connection.
  * Exits process if connection fails so we don't run a broken server.

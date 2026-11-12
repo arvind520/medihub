@@ -20,18 +20,18 @@ import rateLimit from "express-rate-limit";
 import { connectDB } from "./config/db.js";
 import healthRoutes from "./routes/health.routes.js";
 import { notFound, errorHandler } from "./middleware/errorHandler.js";
-import { clerkMiddleware } from "@clerk/express";
+import { getJwtSecret } from "./middleware/auth.js";
 import userRoutes from "./routes/user.routes.js";
-import webhookRoutes from "./routes/webhook.routes.js";
+import authRoutes from "./routes/auth.routes.js";
 import eventRoutes from "./routes/event.routes.js";
 import { createServer } from "http";
 import { initSocket } from "./config/socket.js";
 import paymentRoutes from "./routes/payment.routes.js";
 import reviewRoutes from "./routes/review.routes.js";
 import adminRoutes from "./routes/admin.routes.js";
-
-// ---- 1. Load environment variables from .env -------------------------------
-// dotenv.config();
+import { migrateLegacyUserAccounts } from "./services/auth-migration.service.js";
+import { migrateLegacyEventLifecycle } from "./services/event-migration.service.js";
+import Review from "./models/Review.js";
 
 // ---- 2. Create the Express application -------------------------------------
 const app = express();
@@ -41,14 +41,6 @@ const app = express();
 // helmet: sets secure HTTP headers (X-Frame-Options, CSP, etc.)
 app.use(helmet());
 
-app.use("/api/webhooks", webhookRoutes);
-
-// 👇 ADD THIS LINE HERE 👇
-// clerkMiddleware() reads the Authorization header (Bearer token)
-// and attaches Clerk auth data to `req.auth`.
-app.use(clerkMiddleware());
-
-// cors: allows requests ONLY from our frontend origin
 app.use(
   cors({
     origin: process.env.CLIENT_URL || "http://localhost:5173",
@@ -87,6 +79,13 @@ app.use((req, _res, next) => {
 // Health check
 app.use("/api/health", healthRoutes);
 
+const authRateLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+app.use("/api/auth", authRateLimit, authRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/events", eventRoutes);
 app.use("/api/payments", paymentRoutes);
@@ -103,7 +102,11 @@ app.use(errorHandler);
 const PORT = process.env.PORT || 5000;
 
 async function start() {
+  getJwtSecret();
   await connectDB();
+  await migrateLegacyUserAccounts();
+  await migrateLegacyEventLifecycle();
+  await Review.createIndexes();
   const httpServer = createServer(app);
   initSocket(httpServer);
   httpServer.listen(PORT, () => {

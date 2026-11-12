@@ -1,5 +1,7 @@
-import { useAuth, SignInButton, UserButton } from "@clerk/clerk-react";
+import { useAuth } from "../contexts/useAuth";
 import { Link } from "react-router-dom";
+import AccountMenu from "../components/AccountMenu";
+import BrandMark from "../components/BrandMark";
 
 const benefits = [
   {
@@ -21,32 +23,6 @@ const benefits = [
       "Get a little extra support with the queues, directions and details of your visit.",
   },
 ];
-
-function BrandMark() {
-  return (
-    <span className="brand-mark" aria-hidden="true">
-      <svg viewBox="0 0 32 32" fill="none">
-        <path
-          d="M16 27s-10-6.1-10-13.2A5.8 5.8 0 0 1 16 10a5.8 5.8 0 0 1 10 3.8C26 20.9 16 27 16 27Z"
-          fill="currentColor"
-          opacity=".18"
-        />
-        <path
-          d="M16 26s-9-5.7-9-12.1A5 5 0 0 1 16 10a5 5 0 0 1 9 3.9C25 20.3 16 26 16 26Z"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M16 12v8m-4-4h8"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-        />
-      </svg>
-    </span>
-  );
-}
 
 function HeroArtwork() {
   return (
@@ -113,7 +89,7 @@ function HeroArtwork() {
 }
 
 export default function Home() {
-  const { isSignedIn, isLoaded } = useAuth();
+  const { isSignedIn, isLoaded, user } = useAuth();
 
   if (!isLoaded) {
     return (
@@ -138,18 +114,17 @@ export default function Home() {
           <a href="#our-promise">Our promise</a>
           {isSignedIn ? (
             <>
-              <Link className="nav-dashboard" to="/dashboard">
+              <Link
+                className="nav-dashboard"
+                to={user?.onboardingComplete === false ? "/select-role" : "/dashboard"}
+              >
                 My dashboard
                 <span aria-hidden="true">→</span>
               </Link>
-              <UserButton />
+              <AccountMenu />
             </>
           ) : (
-            <SignInButton mode="modal">
-              <button className="nav-sign-in" type="button">
-                Sign in
-              </button>
-            </SignInButton>
+            <Link className="nav-sign-in" to="/login">Sign in</Link>
           )}
         </nav>
       </header>
@@ -173,15 +148,16 @@ export default function Home() {
             </p>
             <div className="hero-actions">
               {isSignedIn ? (
-                <Link className="button-primary" to="/dashboard">
+                <Link
+                  className="button-primary"
+                  to={user?.onboardingComplete === false ? "/select-role" : "/dashboard"}
+                >
                   Find support <span aria-hidden="true">→</span>
                 </Link>
               ) : (
-                <SignInButton mode="modal">
-                  <button className="button-primary" type="button">
-                    Find support <span aria-hidden="true">→</span>
-                  </button>
-                </SignInButton>
+                <Link className="button-primary" to="/login">
+                  Find support <span aria-hidden="true">→</span>
+                </Link>
               )}
               <a className="button-secondary" href="#how-it-works">
                 See how it works
@@ -300,11 +276,9 @@ export default function Home() {
               Become a companion <span aria-hidden="true">→</span>
             </Link>
           ) : (
-            <SignInButton mode="modal">
-              <button className="cta-link" type="button">
-                Become a companion <span aria-hidden="true">→</span>
-              </button>
-            </SignInButton>
+            <Link className="cta-link" to="/login">
+              Become a companion <span aria-hidden="true">→</span>
+            </Link>
           )}
           <span className="cta-decoration" aria-hidden="true">
             +

@@ -1,12 +1,11 @@
 /**
  * FILE: client/src/hooks/useSocket.js
  * PURPOSE: A custom React hook to manage the Socket.io connection.
- *          UPDATED: Now fetches a fresh token on every reconnect attempt
- *          to prevent "JWT expired" errors.
+ *          Sends the current MediHelp session on connect and reconnect.
  */
 import { useEffect, useState } from "react";
 import { io } from "socket.io-client";
-import { useAuth } from "@clerk/clerk-react";
+import { useAuth } from "../contexts/useAuth";
 
 export default function useSocket() {
   const { getToken } = useAuth();
@@ -19,7 +18,7 @@ export default function useSocket() {
     const newSocket = io("http://localhost:5000", {
       auth: async (cb) => {
         try {
-          // getToken() will fetch a fresh token from Clerk
+          // Socket.IO requests a token each time it reconnects.
           const token = await getToken();
           cb({ token });
         } catch (err) {
@@ -29,7 +28,10 @@ export default function useSocket() {
       },
     });
 
-    setSocket(newSocket);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) setSocket(newSocket);
+    });
 
     newSocket.on("connect", () => {
       console.log("🔌 Connected to socket server");
@@ -41,6 +43,7 @@ export default function useSocket() {
 
     // Cleanup on unmount
     return () => {
+      active = false;
       newSocket.disconnect();
     };
   }, [getToken]);

@@ -5,75 +5,73 @@ A PWA connecting patients in hospitals with paid helpers.
 ## Stack
 
 - **Frontend:** React + Vite + Tailwind CSS
-- **Backend:** Node + Express + MongoDB
-- **Auth:** Clerk (Phase 1)
-- **Realtime:** Socket.io (Phase 4)
-- **Payments:** Razorpay (Phase 5)
+- **Backend:** Node.js + Express + MongoDB
+- **Authentication:** MediHelp email/password accounts with JWT sessions
+- **Realtime:** Socket.IO
+- **Payments:** Razorpay
 
-## Local Setup
+## Local setup
 
 ### Prerequisites
 
-- Node.js v20+
-- Git
-- MongoDB Atlas account (free)
+- Node.js 20+
+- MongoDB (local or Atlas)
 
-### 1. Clone & install
+### Install dependencies
 
-\`\`\`bash
-git clone <your-repo-url>
-cd medihub
+```powershell
+npm --prefix client install
+npm --prefix server install
+```
 
-# Frontend
+### Configure the backend
 
-cd client && npm install
+Copy `server/.env.example` to `server/.env`, then set `MONGODB_URI` and a private
+`JWT_SECRET` containing at least 32 characters. To generate a random secret in
+PowerShell:
 
-# Backend
+```powershell
+node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
+```
 
-cd ../server && npm install
-\`\`\`
+Keep `.env` files private and never commit real credentials. Razorpay settings
+are only needed to exercise payment flows. `CLIENT_URL` defaults to
+`http://localhost:5173`.
 
-### 2. Configure environment
+### Start the app
 
-\`\`\`bash
-cp server/.env.example server/.env
+Run each command in its own terminal:
 
-# Edit server/.env — add MONGODB_URI
-
-\`\`\`
-
-### 3. Run
-
-**Terminal 1 — Backend**
-\`\`\`bash
-cd server
-npm run dev
-\`\`\`
-
-**Terminal 2 — Frontend**
-\`\`\`bash
-cd client
-npm run dev
-\`\`\`
+```powershell
+npm --prefix server run dev
+npm --prefix client run dev
+```
 
 - Frontend: http://localhost:5173
-- Backend: http://localhost:5000
-- Health: http://localhost:5000/api/health
+- Backend health: http://localhost:5000/api/health
 
-## Project Structure
+No Clerk account or ngrok tunnel is required. Signup creates a MediHelp user
+directly; login issues an application JWT. Razorpay checkout is verified by the
+backend API, so the current payment flow does not require an inbound webhook.
+Email verification and password reset are not configured in this local
+email/password flow.
 
-\`\`\`
-medihub/
-├── client/ # React frontend
-└── server/ # Express API
-\`\`\`
+### Existing Clerk database
 
-## Roadmap
+On startup, the server migrates legacy `clerkId` values to `accountId` while
+preserving their string values so existing event and review references remain
+valid. Active legacy events are also assigned a meeting code and timer fields.
+Take a database backup before connecting this version to an existing database.
+Legacy accounts do not have MediHelp password hashes and cannot sign in with
+their old Clerk credentials; they need a separate verified password recovery
+process before they can use email/password login.
 
-- [x] Phase 0: Project setup
-- [ ] Phase 1: Clerk auth
-- [ ] Phase 2: Patient creates events
-- [ ] Phase 3: Helper accepts events
-- [ ] Phase 4: Realtime notifications
-- [ ] Phase 5: Razorpay payments
-- [ ] Phase 6: PWA + deploy
+Cancellation penalties are recorded in event details and helper penalty
+balances; this does not automatically debit a helper's bank/UPI account. The
+current payment setup also does not provide Razorpay Route payouts/escrow.
+
+## Tests
+
+See [TEST_CASES.md](./TEST_CASES.md) for signup/login, role onboarding, KYC,
+booking, payment, helper lifecycle, reviews, realtime updates, and admin
+acceptance scenarios.

@@ -1,22 +1,38 @@
-/**
- * FILE: client/src/components/ReviewModal.jsx
- * PURPOSE: A popup modal for patients to rate a helper.
- */
 import { useState } from "react";
-import { useAuth } from "@clerk/clerk-react";
+import { useAuth } from "../contexts/useAuth";
+
+const reviewChoices = [
+  "Friendly",
+  "On time",
+  "Helpful",
+  "Clear communication",
+  "Respectful",
+  "Needs improvement",
+];
 
 export default function ReviewModal({ event, onClose, onReviewSubmitted }) {
   const { getToken } = useAuth();
   const [rating, setRating] = useState(5);
+  const [experienceTags, setExperienceTags] = useState([]);
   const [comment, setComment] = useState("");
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const toggleChoice = (choice) => {
+    setExperienceTags((current) =>
+      current.includes(choice)
+        ? current.filter((value) => value !== choice)
+        : [...current, choice],
+    );
+  };
+
+  const handleSubmit = async (submitEvent) => {
+    submitEvent.preventDefault();
     setLoading(true);
+    setError("");
     try {
       const token = await getToken();
-      const res = await fetch("http://localhost:5000/api/reviews", {
+      const response = await fetch("http://localhost:5000/api/reviews", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -24,73 +40,97 @@ export default function ReviewModal({ event, onClose, onReviewSubmitted }) {
         },
         body: JSON.stringify({
           eventId: event._id,
-          rating: Number(rating),
+          rating,
+          experienceTags,
           comment,
         }),
       });
-
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
-
-      alert("Thank you for your review!");
-      onReviewSubmitted(event._id); // Tell parent to hide the review button
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not submit your review.");
+      onReviewSubmitted(event._id);
       onClose();
-    } catch (err) {
-      alert(err.message);
+    } catch (requestError) {
+      setError(requestError.message || "Could not submit your review.");
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-lg p-6 max-w-sm w-full">
-        <h3 className="text-xl font-bold mb-4">Rate Helper</h3>
-        <p className="text-sm text-gray-600 mb-4">
-          How was your experience at {event.hospitalName}?
+    <div className="modal-backdrop" role="presentation">
+      <section
+        className="review-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="review-modal-title"
+      >
+        <div className="review-modal-icon" aria-hidden="true">★</div>
+        <span className="section-kicker">Your feedback matters</span>
+        <h2 id="review-modal-title">How was your experience?</h2>
+        <p className="form-description">
+          Rate your companion for the visit to {event.hospitalName}.
         </p>
 
         <form onSubmit={handleSubmit}>
-          {/* Star Selection */}
-          <div className="flex gap-2 mb-4 justify-center">
-            {[1, 2, 3, 4, 5].map((star) => (
-              <button
-                key={star}
-                type="button"
-                onClick={() => setRating(star)}
-                className={`text-3xl ${star <= rating ? "text-yellow-400" : "text-gray-300"}`}
-              >
-                ★
-              </button>
-            ))}
-          </div>
+          <fieldset className="star-rating-group">
+            <legend>Overall rating</legend>
+            <div className="star-rating" role="radiogroup" aria-label="Overall rating">
+              {[1, 2, 3, 4, 5].map((star) => (
+                <button
+                  key={star}
+                  type="button"
+                  role="radio"
+                  aria-checked={rating === star}
+                  aria-label={`${star} ${star === 1 ? "star" : "stars"}`}
+                  onClick={() => setRating(star)}
+                  className={star <= rating ? "star-rating-selected" : ""}
+                >
+                  ★
+                </button>
+              ))}
+            </div>
+            <p className="rating-caption">
+              {["", "Needs improvement", "Fair", "Good", "Very good", "Excellent"][rating]}
+            </p>
+          </fieldset>
 
-          <textarea
-            placeholder="Leave a comment (optional)"
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-            className="w-full border rounded p-2 mb-4 text-sm"
-            rows="3"
-          />
+          <fieldset className="review-choices">
+            <legend>What stood out? <span>Select any that apply</span></legend>
+            <div className="review-choice-list">
+              {reviewChoices.map((choice) => (
+                <label key={choice} className="choice-option">
+                  <input
+                    type="checkbox"
+                    checked={experienceTags.includes(choice)}
+                    onChange={() => toggleChoice(choice)}
+                  />
+                  <span>{choice}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
 
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded"
-            >
-              Cancel
+          <label className="form-field review-comment">
+            <span>Additional comments <small>(optional)</small></span>
+            <textarea
+              rows="3"
+              maxLength={1500}
+              value={comment}
+              onChange={(inputEvent) => setComment(inputEvent.target.value)}
+              placeholder="Share a little more about the support you received."
+            />
+          </label>
+          {error && <p className="inline-form-error" role="alert">{error}</p>}
+          <div className="booking-review-actions">
+            <button type="button" className="app-secondary-button" onClick={onClose} disabled={loading}>
+              Not now
             </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="px-4 py-2 bg-sky-600 text-white rounded hover:bg-sky-700 disabled:opacity-50"
-            >
-              {loading ? "Submitting..." : "Submit Review"}
+            <button type="submit" className="app-primary-button" disabled={loading}>
+              {loading ? "Submitting..." : "Submit review"}
             </button>
           </div>
         </form>
-      </div>
+      </section>
     </div>
   );
 }

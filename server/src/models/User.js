@@ -1,25 +1,26 @@
 /**
  * FILE: server/src/models/User.js
  * PURPOSE: Defines the schema for a User in MongoDB.
- * WHY: Clerk handles authentication (login), but MongoDB stores
- *      our app-specific data like roles, ratings, and wallet balance.
+ * WHY: Password hashes authenticate users; MongoDB stores
+ *      profile and marketplace data.
  */
 import mongoose from "mongoose";
 
 const userSchema = new mongoose.Schema(
   {
-    // The unique ID provided by Clerk (e.g., "user_2xyz...")
-    clerkId: {
+    accountId: {
       type: String,
       required: true,
       unique: true,
-      index: true,
     },
     email: {
       type: String,
       required: true,
       unique: true,
+      lowercase: true,
+      trim: true,
     },
+    passwordHash: { type: String, select: false },
     firstName: { type: String },
     lastName: { type: String },
 
@@ -33,13 +34,14 @@ const userSchema = new mongoose.Schema(
 
     // Optional fields for helpers (Phase 3+)
     // phone: { type: String },
-    phone: { type: String, default: "+91 9876543210" }, // Dummy for now
+    phone: { type: String, trim: true },
+    onboardingComplete: { type: Boolean, default: true },
     isApproved: { type: Boolean, default: false }, // Admin approves helpers
     avgRating: { type: Number, default: 0 },
     totalReviews: { type: Number, default: 0 },
     penaltyBalance: { type: Number, default: 0 },
-    isApproved: { type: Boolean, default: false }, // Admin must approve helpers
     kycDocument: { type: String, default: null }, // URL or text of ID (e.g., Aadhaar)
+    kycRejectionReason: { type: String, default: "" },
     kycStatus: {
       type: String,
       enum: ["not_submitted", "pending", "approved", "rejected"],

@@ -15,16 +15,16 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@clerk/express": "^2.1.80",
+    "bcryptjs": "^3.0.3",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
     "express-rate-limit": "^7.4.0",
     "helmet": "^7.1.0",
+    "jsonwebtoken": "^9.0.3",
     "mongoose": "^8.5.0",
     "razorpay": "^2.9.8",
     "socket.io": "^4.8.4",
-    "svix": "^2.9.0",
     "zod": "^3.23.8"
   },
   "devDependencies": {

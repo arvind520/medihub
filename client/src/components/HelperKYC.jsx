@@ -3,16 +3,18 @@
  * PURPOSE: Form for helpers to submit ID for approval.
  */
 import { useState } from "react";
-import { useAuth } from "@clerk/clerk-react";
+import { useAuth } from "../contexts/useAuth";
 
 export default function HelperKYC({ userData, onRefresh }) {
   const { getToken } = useAuth();
   const [document, setDocument] = useState("");
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
   const submitKYC = async (e) => {
     e.preventDefault();
     setLoading(true);
+    setError("");
     try {
       const token = await getToken();
       const res = await fetch("http://localhost:5000/api/users/kyc", {
@@ -23,12 +25,11 @@ export default function HelperKYC({ userData, onRefresh }) {
         },
         body: JSON.stringify({ kycDocument: document }),
       });
-      if (res.ok) {
-        alert("KYC submitted! Waiting for Admin approval.");
-        onRefresh(); // Refresh the dashboard state
-      }
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not submit verification.");
+      onRefresh();
     } catch (err) {
-      alert("Error submitting KYC: ", err);
+      setError(err.message || "Could not submit verification.");
     } finally {
       setLoading(false);
     }
@@ -57,6 +58,11 @@ export default function HelperKYC({ userData, onRefresh }) {
       <p className="form-description">
         To start earning, please provide your Aadhaar or ID number.
       </p>
+      {userData.kycStatus === "rejected" && (
+        <p className="inline-form-error">
+          Your previous submission was rejected. {userData.kycRejectionReason}
+        </p>
+      )}
       <form className="kyc-form" onSubmit={submitKYC}>
         <input
           type="text"
@@ -66,6 +72,7 @@ export default function HelperKYC({ userData, onRefresh }) {
           placeholder="Enter Aadhaar / ID Number"
           className="form-control mb-4"
         />
+        {error && <p className="inline-form-error" role="alert">{error}</p>}
         <button
           type="submit"
           disabled={loading}

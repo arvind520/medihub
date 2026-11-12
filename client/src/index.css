@@ -1101,17 +1101,21 @@ select:focus-visible {
   box-shadow: 0 0 0 3px rgba(94, 144, 106, 0.12);
 }
 
-.requirement-option {
+.form-field label.requirement-option {
   display: flex;
+  flex-wrap: nowrap;
   min-height: 42px;
   align-items: center;
-  gap: 10px;
-  padding: 9px 11px;
+  gap: 12px;
+  margin-bottom: 0;
+  padding: 11px 12px;
   border: 1px solid #e7ece7;
   border-radius: 9px;
   background: #fbfcfa;
   color: #5d6e65;
   font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     border-color 150ms ease,
@@ -1119,14 +1123,22 @@ select:focus-visible {
 }
 
 .requirement-option:has(input:checked) {
-  border-color: #b8d2bf;
+  border-color: transparent;
   background: #f0f6f1;
   color: #3a6e50;
 }
 
-.requirement-option input {
-  width: 15px;
-  height: 15px;
+.help-requirements .requirement-option input {
+  display: block;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  min-height: 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   accent-color: var(--green);
 }
 
@@ -1389,7 +1401,574 @@ select:focus-visible {
 
 .role-card > .brand-lockup {
   justify-content: center;
-  margin: 0 auto 23px;
+  margin: 0 auto 25px;
+}
+
+.role-card > .brand-lockup .brand-mark {
+  margin: 0;
+}
+
+.auth-form {
+  display: grid;
+  gap: 18px;
+  margin-top: 28px;
+  text-align: left;
+}
+
+.auth-form .form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+
+.auth-form .form-field > span {
+  color: #45584e;
+  font-size: 12px;
+  font-weight: 650;
+  text-align: left;
+}
+
+.auth-form .form-field small {
+  color: #7b8982;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.auth-form > .app-primary-button {
+  margin-top: 3px;
+}
+
+.help-requirements {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.help-requirements legend {
+  margin-bottom: 8px;
+}
+
+.booking-price-note {
+  display: block;
+  margin-top: 8px;
+  color: #718078;
+  font-size: 11px;
+}
+
+.inline-form-error {
+  margin: 10px 0;
+  color: #a23d35;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.workspace-notice {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 20px;
+  padding: 13px 16px;
+  border: 1px solid #cfe2d4;
+  border-radius: 11px;
+  background: #edf6ef;
+  color: #2f6048;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.workspace-notice button {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 20px;
+  line-height: 1;
+}
+
+.workspace-notice-danger {
+  border-color: #efc7c3;
+  background: #fff0ef;
+  color: #a33b34;
+}
+
+.penalty-adjustment-note {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-left: 3px solid #c58a38;
+  border-radius: 6px;
+  background: #fff8ec;
+  color: #76521f;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.modal-backdrop {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow-y: auto;
+  padding: 24px;
+  background: rgba(25, 38, 31, 0.58);
+  backdrop-filter: blur(4px);
+}
+
+.booking-review-modal,
+.cancellation-modal,
+.review-modal {
+  width: min(100%, 560px);
+  max-height: min(90vh, 840px);
+  overflow-y: auto;
+  padding: 30px;
+  border: 1px solid #e6ece7;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 24px 75px rgba(20, 45, 31, 0.22);
+}
+
+.booking-review-modal h2,
+.cancellation-modal h2,
+.review-modal h2 {
+  margin: 8px 0;
+  color: #30483c;
+  font-size: 23px;
+  font-weight: 750;
+  letter-spacing: -0.5px;
+}
+
+.booking-summary {
+  margin: 20px 0;
+  border: 1px solid #e8eee8;
+  border-radius: 13px;
+  overflow: hidden;
+}
+
+.booking-summary > div {
+  display: grid;
+  grid-template-columns: minmax(100px, 0.7fr) 1.5fr;
+  gap: 14px;
+  padding: 12px 15px;
+  border-bottom: 1px solid #edf1ed;
+  font-size: 12px;
+}
+
+.booking-summary > div:last-child {
+  border-bottom: 0;
+}
+
+.booking-summary dt {
+  color: #7a8980;
+}
+
+.booking-summary dd {
+  margin: 0;
+  color: #354b3f;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.booking-summary-total {
+  background: #f2f7f2;
+}
+
+.booking-summary-total dd {
+  color: #327258;
+  font-size: 16px;
+}
+
+.booking-review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.cancellation-reasons,
+.review-choices,
+.star-rating-group {
+  margin: 18px 0;
+  padding: 0;
+  border: 0;
+}
+
+.cancellation-reasons legend,
+.review-choices legend,
+.star-rating-group legend {
+  margin-bottom: 10px;
+  color: #45584e;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.review-choices legend span {
+  margin-left: 5px;
+  color: #87948c;
+  font-weight: 400;
+}
+
+.choice-option {
+  display: flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid #e7ece7;
+  border-radius: 9px;
+  color: #52635a;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.choice-option:has(input:checked) {
+  border-color: #d3e2d6;
+  background: #f3f8f4;
+  color: #356b4c;
+}
+
+.choice-option input {
+  accent-color: var(--green);
+}
+
+.cancellation-reasons {
+  display: grid;
+  gap: 7px;
+}
+
+.cancellation-message,
+.review-comment {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.review-comment span {
+  color: #45584e;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.review-comment small {
+  color: #89958e;
+  font-weight: 400;
+}
+
+.review-modal {
+  width: min(100%, 520px);
+}
+
+.review-modal-icon {
+  display: grid;
+  width: 43px;
+  height: 43px;
+  margin-bottom: 14px;
+  place-items: center;
+  border-radius: 13px;
+  background: #fff5dd;
+  color: #d49a20;
+  font-size: 20px;
+}
+
+.star-rating {
+  display: flex;
+  justify-content: center;
+  gap: 9px;
+}
+
+.star-rating button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #d7ded8;
+  font-size: 34px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.star-rating button.star-rating-selected {
+  color: #e7aa32;
+}
+
+.star-rating button:focus-visible {
+  outline: 2px solid #4d876b;
+  outline-offset: 3px;
+}
+
+.rating-caption {
+  margin: 8px 0 0;
+  color: #75847b;
+  font-size: 11px;
+  text-align: center;
+}
+
+.review-choice-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.call-patient-link,
+.call-helper-link {
+  color: #346d52;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.call-patient-link:hover,
+.call-helper-link:hover {
+  text-decoration: underline;
+}
+
+.meeting-code-patient {
+  display: inline-block;
+  margin-top: 5px;
+  color: #3e5b4b;
+  font-size: 12px;
+}
+
+.meeting-code-patient strong {
+  margin: 0 4px;
+  color: #2f7659;
+  font-size: 18px;
+  letter-spacing: 3px;
+}
+
+.meeting-code-patient small {
+  color: #728078;
+  font-size: 10px;
+  letter-spacing: 0;
+}
+
+.request-cancel-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.event-timer {
+  display: inline-flex;
+  min-width: 220px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 11px 14px;
+  border: 1px solid #dce9df;
+  border-radius: 10px;
+  background: #f3f8f4;
+  color: #536b5b;
+  font-size: 11px;
+}
+
+.event-timer strong {
+  color: #2f7457;
+  font-variant-numeric: tabular-nums;
+  font-size: 17px;
+}
+
+.event-timer-ended {
+  border-color: #f0dfc5;
+  background: #fff9ee;
+}
+
+.event-timer-ended strong {
+  color: #9c6d2d;
+}
+
+.active-job-card {
+  margin-bottom: 14px;
+}
+
+.active-job-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.active-job-heading h3,
+.active-job-heading h4 {
+  margin: 0 0 5px;
+  color: #344a3e;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.active-job-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 15px;
+}
+
+.start-event-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.start-event-form .form-field {
+  flex: 1 1 240px;
+}
+
+.meeting-code-input {
+  max-width: 200px;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 7px;
+  text-align: center;
+}
+
+.active-job-cancel {
+  margin-top: 14px;
+}
+
+.helper-history-section {
+  margin-top: 34px;
+}
+
+.helper-history-card {
+  box-shadow: none;
+}
+
+.status-cancelled {
+  background: #fbecea;
+  color: #9e4b43;
+}
+
+.cancellation-summary {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #fff8f1;
+  color: #655748;
+  font-size: 12px;
+}
+
+.cancellation-summary p {
+  margin: 5px 0;
+}
+
+.cancellation-summary small {
+  color: #7d6a57;
+}
+
+.admin-tabs {
+  display: flex;
+  gap: 8px;
+  margin: 20px 0;
+  border-bottom: 1px solid #e8eee8;
+}
+
+.admin-tab {
+  padding: 10px 13px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: #708077;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.admin-tab-active {
+  border-bottom-color: var(--green);
+  color: #326d51;
+}
+
+.admin-helper-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-event-list {
+  display: grid;
+  gap: 13px;
+}
+
+.admin-event-card {
+  padding: 18px;
+  border: 1px solid #e6ece7;
+  border-radius: 13px;
+  background: #fff;
+}
+
+.admin-event-card h3 {
+  margin: 0;
+}
+
+.admin-event-meta {
+  margin: 12px 0;
+  color: #718078;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.admin-event-timeline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  color: #75837b;
+  font-size: 10px;
+}
+
+.admin-penalty-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-top: 15px;
+  padding-top: 15px;
+  border-top: 1px solid #edf1ed;
+}
+
+.admin-penalty-settings .form-field {
+  flex: 1 1 180px;
+}
+
+.admin-penalty-settings .admin-penalty-reason {
+  flex: 2 1 260px;
+}
+
+.admin-penalty-settings input {
+  width: 100%;
+  max-width: 240px;
+}
+
+@media (max-width: 600px) {
+  .booking-review-modal,
+  .cancellation-modal,
+  .review-modal {
+    padding: 22px;
+  }
+
+  .booking-review-actions > button {
+    flex: 1 1 100%;
+  }
+
+  .review-choice-list {
+    grid-template-columns: 1fr;
+  }
+
+  .active-job-heading {
+    flex-direction: column;
+  }
+}
+
+@media (max-width: 480px) {
+  .help-requirements .grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .role-back-link {

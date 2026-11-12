@@ -3,12 +3,23 @@
  * PURPOSE: Handles submitting reviews and updating helper ratings.
  */
 import { Router } from "express";
-import { getAuth } from "@clerk/express";
+import { getAuth } from "../middleware/auth.js";
 import Review from "../models/Review.js";
 import Event from "../models/Event.js";
 import User from "../models/User.js";
 
 const router = Router();
+
+router.get("/mine", async (req, res, next) => {
+  try {
+    const { userId: accountId } = getAuth(req);
+    if (!accountId) return res.status(401).json({ error: "Unauthorized" });
+    const reviews = await Review.find({ patientId: accountId }).select("eventId");
+    res.json({ success: true, reviews });
+  } catch (err) {
+    next(err);
+  }
+});
 
 /**
  * POST /api/reviews
@@ -16,16 +27,35 @@ const router = Router();
  */
 router.post("/", async (req, res, next) => {
   try {
-    const { userId: clerkId } = getAuth(req);
-    if (!clerkId) return res.status(401).json({ error: "Unauthorized" });
+    const { userId: accountId } = getAuth(req);
+    if (!accountId) return res.status(401).json({ error: "Unauthorized" });
 
-    const { eventId, rating, comment } = req.body;
+    const { eventId, rating, comment, experienceTags = [] } = req.body;
+    const numericRating = Number(rating);
+    const allowedTags = [
+      "Friendly",
+      "On time",
+      "Helpful",
+      "Clear communication",
+      "Respectful",
+      "Needs improvement",
+    ];
+    if (
+      !Number.isInteger(numericRating) ||
+      numericRating < 1 ||
+      numericRating > 5 ||
+      !Array.isArray(experienceTags) ||
+      experienceTags.some((tag) => !allowedTags.includes(tag)) ||
+      (typeof comment !== "string" || comment.length > 1500)
+    ) {
+      return res.status(400).json({ error: "Enter a valid rating and review." });
+    }
 
     // 1. Validate the event
     const event = await Event.findById(eventId);
     if (!event) return res.status(404).json({ error: "Event not found" });
 
-    if (event.patientId !== clerkId) {
+    if (event.patientId !== accountId) {
       return res
         .status(403)
         .json({ error: "You can only review your own events" });
@@ -39,10 +69,11 @@ router.post("/", async (req, res, next) => {
     // 2. Create the review
     const review = await Review.create({
       eventId,
-      patientId: clerkId,
+      patientId: accountId,
       helperId: event.helperId,
-      rating,
-      comment,
+      rating: numericRating,
+      comment: comment.trim(),
+      experienceTags,
     });
 
     // 3. Calculate the Helper's new average rating
@@ -58,9 +89,9 @@ router.post("/", async (req, res, next) => {
 
     // Update the Helper's User document
     await User.findOneAndUpdate(
-      { clerkId: event.helperId },
+      { accountId: event.helperId },
       {
-        avgRating: avgRating.toFixed(1), // Keep it to 1 decimal place (e.g. 4.5)
+        avgRating: Number(avgRating.toFixed(1)),
         totalReviews: allHelperReviews.length,
       },
     );

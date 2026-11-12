@@ -13,11 +13,11 @@ const reviewSchema = new mongoose.Schema(
       unique: true, // A patient can only review a specific event ONCE
     },
     patientId: {
-      type: String, // Clerk ID of the patient
+      type: String, // MediHelp account ID of the patient
       required: true,
     },
     helperId: {
-      type: String, // Clerk ID of the helper
+      type: String, // MediHelp account ID of the helper
       required: true,
     },
     rating: {
@@ -29,6 +29,19 @@ const reviewSchema = new mongoose.Schema(
     comment: {
       type: String,
       default: "",
+      maxlength: 1500,
+    },
+    experienceTags: {
+      type: [String],
+      enum: [
+        "Friendly",
+        "On time",
+        "Helpful",
+        "Clear communication",
+        "Respectful",
+        "Needs improvement",
+      ],
+      default: [],
     },
   },
   { timestamps: true },

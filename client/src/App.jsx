@@ -4,27 +4,31 @@
  *          Includes a `ProtectedRoute` component that forces
  *          the user to sign in before viewing certain pages.
  */
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
-import { useAuth } from "@clerk/clerk-react";
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { useAuth } from "./contexts/useAuth";
 import Home from "./pages/Home";
+import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import RoleSelect from "./pages/RoleSelect";
+import BrandMark from "./components/BrandMark";
 
 // A wrapper for routes that require login
 function ProtectedRoute({ children }) {
-  const { isSignedIn, isLoaded } = useAuth();
+  const { isSignedIn, isLoaded, user } = useAuth();
+  const location = useLocation();
 
-  // Wait for Clerk to load to avoid flashing the login screen
   if (!isLoaded)
     return (
     <div className="loading-screen" role="status">
-      <span className="brand-mark" aria-hidden="true">+</span>
+      <BrandMark />
       <p>Getting your care space ready</p>
     </div>
   );
 
-  // If not signed in, redirect to home
-  if (!isSignedIn) return <Navigate to="/" replace />;
+  if (!isSignedIn) return <Navigate to="/login" replace />;
+  if (user?.onboardingComplete === false && location.pathname !== "/select-role") {
+    return <Navigate to="/select-role" replace />;
+  }
 
   return children;
 }
@@ -34,6 +38,7 @@ export default function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<Home />} />
+        <Route path="/login" element={<Login />} />
         <Route
           path="/dashboard"
           element={
