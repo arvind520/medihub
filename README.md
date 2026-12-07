@@ -70,8 +70,15 @@ Cancellation penalties are recorded in event details and helper penalty
 balances; this does not automatically debit a helper's bank/UPI account. The
 current payment setup also does not provide Razorpay Route payouts/escrow.
 
+Patients can attach up to five supporting PDF, DOCX, or image files (8 MB
+each) and record one voice message (up to two minutes / 6 MB) for a request.
+Media is stored privately in MongoDB GridFS. Approved helpers can listen to
+the voice message on open jobs; only the assigned helper can access supporting
+documents after the patient start code is verified. Request media is deleted
+from GridFS when the event is completed or cancelled.
+
 ## Tests
 
 See [TEST_CASES.md](./TEST_CASES.md) for signup/login, role onboarding, KYC,
-booking, payment, helper lifecycle, reviews, realtime updates, and admin
+booking, payment, event media, helper lifecycle, reviews, realtime updates, and admin
 acceptance scenarios.

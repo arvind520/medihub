@@ -13,6 +13,8 @@ import ReviewModal from "../components/ReviewModal";
 import useSocket from "../hooks/useSocket";
 import { formatDateTime } from "../utils/dateTime";
 import { getCancellationNotice } from "../utils/cancellationNotice";
+import EventDocuments from "../components/EventDocuments";
+import ProtectedAudio from "../components/ProtectedAudio";
 
 const API_URL = "http://localhost:5000/api";
 
@@ -223,6 +225,12 @@ export default function Dashboard() {
                         <span key={requirement}>{requirement}</span>
                       ))}
                     </div>
+                    {event.voiceNote?.fileId && (
+                      <div className="mt-3">
+                        <ProtectedAudio eventId={event._id} />
+                      </div>
+                    )}
+                    <EventDocuments eventId={event._id} attachments={event.attachments} />
                     {event.adminPenaltyAdjustmentReason && event.status !== "cancelled" && (
                       <p className="penalty-adjustment-note">
                         Admin penalty adjustment: {event.adminPenaltyAdjustmentAmount > 0 ? "+" : ""}₹{event.adminPenaltyAdjustmentAmount || 0}

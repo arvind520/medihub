@@ -2,6 +2,8 @@ import { useMemo, useRef, useState } from "react";
 import { useAuth } from "../contexts/useAuth";
 import useRazorpay from "../hooks/useRazorpay";
 import { formatDateTime } from "../utils/dateTime";
+import ProtectedAudio from "./ProtectedAudio";
+import VoiceNoteRecorder from "./VoiceNoteRecorder";
 
 const API_URL = "http://localhost:5000/api";
 const helpOptions = [
@@ -13,6 +15,15 @@ const helpOptions = [
 ];
 
 const getAmount = (hours) => 199 + (Math.max(2, Number(hours)) - 2) * 100;
+const MAX_FILES = 5;
+const MAX_FILE_SIZE = 8 * 1024 * 1024;
+const acceptedFileTypes = new Set([
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+]);
 const getLocalDateTime = (date) => {
   const localDate = new Date(date);
   localDate.setMinutes(localDate.getMinutes() - localDate.getTimezoneOffset());
@@ -31,6 +42,10 @@ export default function CreateEventForm({ onEventCreated, resumeEvent }) {
   const [durationHours, setDurationHours] = useState(resumeEvent?.durationHours || 2);
   const [notes, setNotes] = useState(resumeEvent?.notes || "");
   const [requirements, setRequirements] = useState(resumeEvent?.requirements || []);
+  const [supportingFiles, setSupportingFiles] = useState([]);
+  const [uploadedAttachments, setUploadedAttachments] = useState(resumeEvent?.attachments || []);
+  const [voiceNoteFile, setVoiceNoteFile] = useState(null);
+  const [savedVoiceNote, setSavedVoiceNote] = useState(resumeEvent?.voiceNote || null);
   const requestFormRef = useRef(null);
   const amount = useMemo(() => getAmount(durationHours), [durationHours]);
 
@@ -48,6 +63,24 @@ export default function CreateEventForm({ onEventCreated, resumeEvent }) {
         ? current.filter((value) => value !== id)
         : [...current, id],
     );
+  };
+
+  const addSupportingFiles = (selectedFiles) => {
+    const newFiles = Array.from(selectedFiles);
+    if (uploadedAttachments.length + supportingFiles.length + newFiles.length > MAX_FILES) {
+      setError(`You can attach up to ${MAX_FILES} supporting files.`);
+      return;
+    }
+    if (newFiles.some((file) => !acceptedFileTypes.has(file.type))) {
+      setError("Choose PDF, DOCX, JPG, PNG, or WebP files.");
+      return;
+    }
+    if (newFiles.some((file) => file.size > MAX_FILE_SIZE)) {
+      setError("Each supporting file must be 8 MB or smaller.");
+      return;
+    }
+    setError("");
+    setSupportingFiles((current) => [...current, ...newFiles]);
   };
 
   const continueToPayment = async () => {
@@ -76,13 +109,46 @@ export default function CreateEventForm({ onEventCreated, resumeEvent }) {
       setDraftEventId(event._id);
       onEventCreated(event);
 
+      let updatedEvent = event;
+      if (supportingFiles.length > 0) {
+        const formData = new FormData();
+        supportingFiles.forEach((file) => formData.append("files", file));
+        const uploadResponse = await fetch(`${API_URL}/events/${event._id}/attachments`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+          body: formData,
+        });
+        const uploadData = await uploadResponse.json();
+        if (!uploadResponse.ok) throw new Error(uploadData.error || "Could not upload supporting files.");
+        updatedEvent = uploadData.event;
+        setSupportingFiles([]);
+        setUploadedAttachments(updatedEvent.attachments || []);
+        onEventCreated(updatedEvent);
+      }
+
+      if (voiceNoteFile) {
+        const formData = new FormData();
+        formData.append("voiceNote", voiceNoteFile);
+        const uploadResponse = await fetch(`${API_URL}/events/${event._id}/voice-note`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+          body: formData,
+        });
+        const uploadData = await uploadResponse.json();
+        if (!uploadResponse.ok) throw new Error(uploadData.error || "Could not upload the voice message.");
+        updatedEvent = uploadData.event;
+        setVoiceNoteFile(null);
+        setSavedVoiceNote(updatedEvent.voiceNote);
+        onEventCreated(updatedEvent);
+      }
+
       const orderRes = await fetch(`${API_URL}/payments/create-order`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ eventId: event._id }),
+        body: JSON.stringify({ eventId: updatedEvent._id }),
       });
       const orderData = await orderRes.json();
       if (!orderRes.ok) throw new Error(orderData.error || "Could not start payment.");
@@ -93,7 +159,7 @@ export default function CreateEventForm({ onEventCreated, resumeEvent }) {
         amount: orderData.amount,
         currency: orderData.currency,
         name: "MediHelp",
-        description: `${event.durationHours}-hour hospital support`,
+        description: `${updatedEvent.durationHours}-hour hospital support`,
         order_id: orderData.orderId,
         prefill: {
           name: `${user?.firstName || ""} ${user?.lastName || ""}`.trim(),
@@ -113,7 +179,7 @@ export default function CreateEventForm({ onEventCreated, resumeEvent }) {
                 razorpay_order_id: payment.razorpay_order_id,
                 razorpay_payment_id: payment.razorpay_payment_id,
                 razorpay_signature: payment.razorpay_signature,
-                eventId: event._id,
+                eventId: updatedEvent._id,
               }),
             });
             const verifyData = await verifyRes.json();
@@ -126,6 +192,10 @@ export default function CreateEventForm({ onEventCreated, resumeEvent }) {
             setDurationHours(2);
             setNotes("");
             setRequirements([]);
+            setSupportingFiles([]);
+            setUploadedAttachments([]);
+            setVoiceNoteFile(null);
+            setSavedVoiceNote(null);
             setError("");
           } catch (paymentError) {
             setError(paymentError.message || "Payment verification failed.");
@@ -228,6 +298,57 @@ export default function CreateEventForm({ onEventCreated, resumeEvent }) {
             ))}
           </div>
         </fieldset>
+        <div className="form-field mb-4">
+          <label htmlFor="request-files">Supporting documents (optional)</label>
+          <input
+            id="request-files"
+            type="file"
+            multiple
+            accept=".pdf,.docx,.jpg,.jpeg,.png,.webp"
+            disabled={uploadedAttachments.length + supportingFiles.length >= MAX_FILES}
+            onChange={(event) => {
+              addSupportingFiles(event.target.files);
+              event.target.value = "";
+            }}
+            className="form-control event-file-input"
+          />
+          <small className="booking-price-note">
+            Add up to {MAX_FILES} PDF, DOCX, or image files (8 MB each). The assigned helper can access these only after the start code is verified.
+          </small>
+          {(uploadedAttachments.length > 0 || supportingFiles.length > 0) && (
+            <ul className="selected-file-list">
+              {uploadedAttachments.map((file) => (
+                <li key={String(file.fileId)}>{file.filename} <span>Uploaded</span></li>
+              ))}
+              {supportingFiles.map((file, index) => (
+                <li key={`${file.name}-${file.lastModified}-${index}`}>
+                  {file.name}
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => setSupportingFiles((current) => current.filter((_, fileIndex) => fileIndex !== index))}
+                  >
+                    Remove
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        {savedVoiceNote?.fileId && draftEventId && (
+          <div className="form-field mb-4">
+            <p className="voice-recording-saved">A voice message is saved with this request.</p>
+            <ProtectedAudio eventId={draftEventId} />
+          </div>
+        )}
+        {!savedVoiceNote?.fileId && (
+          <div className="mb-4">
+            <VoiceNoteRecorder
+              onRecording={setVoiceNoteFile}
+              hasSavedRecording={false}
+            />
+          </div>
+        )}
         <div className="form-field mb-4">
           <label htmlFor="request-notes">Additional notes (optional)</label>
           <textarea

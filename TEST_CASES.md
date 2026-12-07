@@ -17,6 +17,13 @@
 > balance. A helper penalty balance is a record for admin follow-up, not an
 > automatic debit from a bank/UPI account. Razorpay Route or another payout
 > provider is not configured by these changes.
+>
+> Supporting documents and recordings are stored in MongoDB GridFS. Requests
+> accept up to five PDF/DOCX/image files (8 MB each) and one voice note
+> (maximum two minutes / 6 MB). Helpers may hear the note before accepting;
+> supporting documents are only downloadable by the assigned helper after the
+> start code is verified. Both are deleted when the request is completed or
+> cancelled.
 
 ## Branding and form layout
 
@@ -53,6 +60,19 @@
 | BOOK-09 | Begin checkout for a new request and dismiss/cancel the Razorpay test checkout. Close/return from the review flow without refreshing. | The saved request appears immediately as PENDING PAYMENT, with Continue to payment and Cancel request actions. |
 | BOOK-07 | In the review dialog choose Back to edit, change the duration/details, review again, and continue. | Pending draft is updated and a new order is created for the recalculated amount. |
 | BOOK-08 | Try `POST /api/events` with a 1-hour duration or invalid help type. | API rejects invalid request data; no open job is created. |
+
+## Supporting documents and patient voice messages
+
+| ID | Steps | Expected |
+|---|---|---|
+| MEDIA-01 | As a patient, attach one PDF and one image to a new request and continue to payment. | Files upload to the event; names show as uploaded; the request retains them after a checkout dismissal or dashboard reload. |
+| MEDIA-02 | Attach more than five files, an unsupported file type, or a file larger than 8 MB. | The client or API rejects the selection/upload with a clear error; invalid media is not saved. |
+| MEDIA-03 | Start recording a voice message, speak, stop, and play the local preview. | Browser asks for microphone permission, recording can be stopped/reviewed, and the 2-minute limit is enforced. |
+| MEDIA-04 | Continue to payment after recording. Open the request from an approved helper account while it is OPEN. | Helper can play the patient’s voice message before accepting; audio bytes are served only through the authenticated endpoint. |
+| MEDIA-05 | As an approved helper, try downloading a request’s supporting document before accepting and again after accepting but before entering the code. | Both attempts are denied; no document content is returned. |
+| MEDIA-06 | Enter the correct patient code as the assigned helper. | Documents become available to download on the active job; wrong code does not grant access. |
+| MEDIA-07 | Try to read the voice note or supporting files from another patient, an unapproved helper, and an unrelated account. | API returns 403/404 and does not return media bytes. |
+| MEDIA-08 | Complete an event, then cancel a separate event (including an unpaid draft). Try to load its media endpoints and inspect its GridFS records. | Media endpoints return 404, event media references are cleared, and corresponding GridFS file/chunk records are deleted. |
 
 ## Live job feed and assignment
 

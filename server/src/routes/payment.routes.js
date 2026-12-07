@@ -139,6 +139,7 @@ router.post("/verify", async (req, res, next) => {
     try {
       const eventForHelpers = updatedEvent.toObject ? updatedEvent.toObject() : { ...updatedEvent };
       delete eventForHelpers.meetingCode;
+      delete eventForHelpers.attachments;
       getIO().to("helpers").emit("event:created", { event: eventForHelpers });
       getIO().to("admins").emit("event:created", { event: eventForHelpers });
     } catch (socketError) {

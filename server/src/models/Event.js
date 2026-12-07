@@ -34,6 +34,21 @@ const eventSchema = new mongoose.Schema(
 
     // Free-text notes from the patient
     notes: { type: String, default: "" },
+    attachments: {
+      type: [{
+        fileId: { type: mongoose.Schema.Types.ObjectId, required: true },
+        filename: { type: String, required: true },
+        contentType: { type: String, required: true },
+        size: { type: Number, required: true },
+      }],
+      default: [],
+    },
+    voiceNote: {
+      fileId: { type: mongoose.Schema.Types.ObjectId, default: null },
+      filename: { type: String, default: "" },
+      contentType: { type: String, default: "" },
+      size: { type: Number, default: 0 },
+    },
 
     // Lifecycle of the event
     status: {

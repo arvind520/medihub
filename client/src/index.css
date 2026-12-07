@@ -1429,6 +1429,46 @@ select:focus-visible {
   text-align: left;
 }
 
+.password-input-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.password-input-wrap .password-input {
+  padding-right: 48px;
+}
+
+.password-visibility-toggle {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  transform: translateY(-50%);
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #64756b;
+  cursor: pointer;
+}
+
+.password-visibility-toggle:hover {
+  background: #edf3ee;
+  color: #345b44;
+}
+
+.password-visibility-toggle:focus-visible {
+  outline: 2px solid #83aa90;
+  outline-offset: 2px;
+}
+
+.password-visibility-toggle svg {
+  width: 19px;
+  height: 19px;
+}
+
 .auth-form .form-field small {
   color: #7b8982;
   font-size: 11px;
@@ -1453,6 +1493,122 @@ select:focus-visible {
   display: block;
   margin-top: 8px;
   color: #718078;
+  font-size: 11px;
+}
+
+.event-file-input {
+  height: auto;
+  min-height: 46px;
+}
+
+.selected-file-list {
+  display: grid;
+  gap: 7px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.selected-file-list li,
+.event-documents li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  overflow-wrap: anywhere;
+  color: #586a60;
+  font-size: 12px;
+}
+
+.selected-file-list li > span {
+  color: #738178;
+  font-size: 10px;
+}
+
+.text-button {
+  padding: 4px 6px;
+  border: 0;
+  background: transparent;
+  color: #a23d35;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.voice-recorder,
+.event-voice-note,
+.event-documents {
+  display: grid;
+  gap: 10px;
+  padding: 13px 14px;
+  border: 1px solid #e1ebe3;
+  border-radius: 10px;
+  background: #f9fbf8;
+}
+
+.voice-recorder-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.voice-recorder-heading strong,
+.event-voice-note > strong,
+.event-documents > strong {
+  color: #45584e;
+  font-size: 12px;
+}
+
+.voice-recorder-heading p {
+  margin: 4px 0 0;
+  color: #718078;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.voice-recorder-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.event-voice-note audio,
+.voice-recorder-preview audio {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-height: 42px;
+}
+
+.voice-recording-saved {
+  margin: 0;
+  color: #2f725c;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.event-documents ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.event-documents li {
+  padding-bottom: 8px;
+  border-bottom: 1px solid #e7ece7;
+}
+
+.event-documents li:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.event-documents li .app-secondary-button {
+  min-height: 34px;
+  flex: 0 0 auto;
+  padding: 0 10px;
   font-size: 11px;
 }
 
@@ -1961,6 +2117,12 @@ select:focus-visible {
   }
 
   .active-job-heading {
+    flex-direction: column;
+  }
+
+  .voice-recorder-heading,
+  .voice-recorder-preview {
+    align-items: flex-start;
     flex-direction: column;
   }
 }

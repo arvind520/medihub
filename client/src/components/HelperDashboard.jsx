@@ -3,6 +3,7 @@ import { useAuth } from "../contexts/useAuth";
 import HelperActiveJobs from "./HelperActiveJobs";
 import { formatDateTime } from "../utils/dateTime";
 import { getCancellationNotice } from "../utils/cancellationNotice";
+import ProtectedAudio from "./ProtectedAudio";
 
 const API_URL = "http://localhost:5000/api";
 
@@ -176,6 +177,7 @@ export default function HelperDashboard({ socket }) {
                     ))}
                   </div>
                   {event.notes && <p className="job-meta italic mb-4">{event.notes}</p>}
+                  {event.voiceNote?.fileId && <ProtectedAudio eventId={event._id} />}
                   {event.adminPenaltyAdjustmentReason && (
                     <p className="penalty-adjustment-note">
                       Admin penalty adjustment: {event.adminPenaltyAdjustmentAmount > 0 ? "+" : ""}₹{event.adminPenaltyAdjustmentAmount || 0}

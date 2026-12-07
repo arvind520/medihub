@@ -31,6 +31,7 @@ import reviewRoutes from "./routes/review.routes.js";
 import adminRoutes from "./routes/admin.routes.js";
 import { migrateLegacyUserAccounts } from "./services/auth-migration.service.js";
 import { migrateLegacyEventLifecycle } from "./services/event-migration.service.js";
+import { cleanupTerminalEventMedia } from "./services/event-media.service.js";
 import Review from "./models/Review.js";
 
 // ---- 2. Create the Express application -------------------------------------
@@ -44,6 +45,10 @@ app.use(helmet());
 app.use(
   cors({
     origin: process.env.CLIENT_URL || "http://localhost:5173",
+    // origin: [
+    //   "http://localhost:5173",
+    //   "http://192.168.1.7:5173", // 👈 Add your local network IP access address
+    // ],
     credentials: true, // allow cookies/auth headers
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], // 👈 ADD THIS
     allowedHeaders: ["Content-Type", "Authorization"], // 👈 AND THIS
@@ -106,6 +111,7 @@ async function start() {
   await connectDB();
   await migrateLegacyUserAccounts();
   await migrateLegacyEventLifecycle();
+  await cleanupTerminalEventMedia();
   await Review.createIndexes();
   const httpServer = createServer(app);
   initSocket(httpServer);

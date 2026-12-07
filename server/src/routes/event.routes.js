@@ -1,12 +1,45 @@
 import { Router } from "express";
-import crypto from "crypto";
+import multer from "multer";
 import Razorpay from "razorpay";
+import mongoose from "mongoose";
 import { getAuth } from "../middleware/auth.js";
 import Event from "../models/Event.js";
 import User from "../models/User.js";
 import { getIO } from "../config/socket.js";
+import {
+  deleteEventMediaFiles,
+  openEventMedia,
+  removeEventMedia,
+  storeEventMedia,
+} from "../services/event-media.service.js";
 
 const router = Router();
+const MAX_ATTACHMENT_SIZE = 8 * 1024 * 1024;
+const MAX_ATTACHMENTS = 5;
+const MAX_VOICE_NOTE_SIZE = 6 * 1024 * 1024;
+const allowedAttachmentTypes = new Set([
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+]);
+const allowedAudioTypes = new Set([
+  "audio/webm",
+  "audio/ogg",
+  "audio/mp4",
+  "audio/mpeg",
+  "audio/wav",
+  "audio/x-wav",
+]);
+const mediaUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_ATTACHMENT_SIZE, files: MAX_ATTACHMENTS },
+});
+const voiceUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_VOICE_NOTE_SIZE, files: 1 },
+});
 const razorpay =
   process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET
     ? new Razorpay({
@@ -20,7 +53,34 @@ const getBookingAmount = (hours) => 199 + (hours - 2) * 100;
 const safeEventForHelper = (event) => {
   const result = event.toObject ? event.toObject() : { ...event };
   delete result.meetingCode;
+  if (result.status !== "ongoing") delete result.attachments;
   return result;
+};
+const handleMultipart = (middleware) => (req, res, next) => {
+  middleware(req, res, (error) => {
+    if (error instanceof multer.MulterError) {
+      return res.status(400).json({ error: `Upload failed: ${error.message}` });
+    }
+    if (error) return next(error);
+    return next();
+  });
+};
+const mediaFilename = (filename) =>
+  filename.replace(/[^\w.-]/g, "_").slice(-120) || "upload";
+const normalizedMimeType = (mimeType) => mimeType.split(";")[0].trim().toLowerCase();
+const sendMedia = (res, media, filename, disposition, next) => {
+  res.set({
+    "Content-Type": media.file.contentType || "application/octet-stream",
+    "Content-Length": media.file.length,
+    "Content-Disposition": `${disposition}; filename*=UTF-8''${encodeURIComponent(filename)}`,
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff",
+  });
+  media.stream.on("error", (error) => {
+    if (!res.headersSent) next(error);
+    else res.destroy(error);
+  });
+  media.stream.pipe(res);
 };
 const emit = (room, eventName, payload) => {
   try {
@@ -134,6 +194,206 @@ router.patch("/:id", async (req, res, next) => {
   }
 });
 
+router.post(
+  "/:id/attachments",
+  (req, res, next) => {
+    try {
+      if (!getAccount(req)) return res.status(401).json({ error: "Unauthorized" });
+      return next();
+    } catch (error) {
+      return next(error);
+    }
+  },
+  handleMultipart(mediaUpload.array("files", MAX_ATTACHMENTS)),
+  async (req, res, next) => {
+    const storedFiles = [];
+    try {
+      const accountId = getAccount(req);
+      if (!accountId) return res.status(401).json({ error: "Unauthorized" });
+      if (!req.files?.length) return res.status(400).json({ error: "Choose at least one document or image." });
+      if (req.files.some((file) => !allowedAttachmentTypes.has(normalizedMimeType(file.mimetype)))) {
+        return res.status(400).json({ error: "Documents must be PDF, DOCX, JPG, PNG, or WebP files." });
+      }
+
+      const event = await Event.findOne({
+        _id: req.params.id,
+        patientId: accountId,
+        status: { $in: ["pending_payment", "open"] },
+      });
+      if (!event) return res.status(404).json({ error: "Editable request not found." });
+      if (event.attachments.length + req.files.length > MAX_ATTACHMENTS) {
+        return res.status(400).json({ error: `A request can have up to ${MAX_ATTACHMENTS} supporting files.` });
+      }
+      if (req.files.some((file) => file.size > MAX_ATTACHMENT_SIZE)) {
+        return res.status(400).json({ error: "Each supporting file must be 8 MB or smaller." });
+      }
+
+      for (const file of req.files) {
+        const safeFile = {
+          ...file,
+          originalname: mediaFilename(file.originalname),
+          mimetype: normalizedMimeType(file.mimetype),
+        };
+        storedFiles.push(await storeEventMedia(event, safeFile, "attachment"));
+      }
+
+      const updatedEvent = await Event.findOneAndUpdate(
+        {
+          _id: event._id,
+          patientId: accountId,
+          status: { $in: ["pending_payment", "open"] },
+          "attachments.4": { $exists: false },
+        },
+        { $push: { attachments: { $each: storedFiles } } },
+        { new: true, runValidators: true },
+      );
+      if (!updatedEvent) {
+        await deleteEventMediaFiles(storedFiles.map((file) => file.fileId));
+        return res.status(409).json({ error: "Request changed while uploading. Please retry." });
+      }
+      return res.json({ success: true, event: updatedEvent });
+    } catch (error) {
+      if (storedFiles.length) {
+        try {
+          await deleteEventMediaFiles(storedFiles.map((file) => file.fileId));
+        } catch (cleanupError) {
+          console.error("Could not clean up an incomplete event document upload:", cleanupError.message);
+        }
+      }
+      return next(error);
+    }
+  },
+);
+
+router.post(
+  "/:id/voice-note",
+  (req, res, next) => {
+    try {
+      if (!getAccount(req)) return res.status(401).json({ error: "Unauthorized" });
+      return next();
+    } catch (error) {
+      return next(error);
+    }
+  },
+  handleMultipart(voiceUpload.single("voiceNote")),
+  async (req, res, next) => {
+    let storedFile;
+    try {
+      const accountId = getAccount(req);
+      if (!accountId) return res.status(401).json({ error: "Unauthorized" });
+      if (!req.file) return res.status(400).json({ error: "Record a voice message before saving." });
+      if (!allowedAudioTypes.has(normalizedMimeType(req.file.mimetype))) {
+        return res.status(400).json({ error: "Unsupported voice recording format." });
+      }
+      if (req.file.size > MAX_VOICE_NOTE_SIZE) {
+        return res.status(400).json({ error: "Voice recording must be 6 MB or smaller." });
+      }
+
+      const event = await Event.findOne({
+        _id: req.params.id,
+        patientId: accountId,
+        status: { $in: ["pending_payment", "open"] },
+      });
+      if (!event) return res.status(404).json({ error: "Editable request not found." });
+      if (event.voiceNote?.fileId) {
+        return res.status(409).json({ error: "A voice message is already attached to this request." });
+      }
+
+      const safeFile = {
+        ...req.file,
+        originalname: mediaFilename(req.file.originalname),
+        mimetype: normalizedMimeType(req.file.mimetype),
+      };
+      storedFile = await storeEventMedia(event, safeFile, "voice-note");
+      const updatedEvent = await Event.findOneAndUpdate(
+        {
+          _id: event._id,
+          patientId: accountId,
+          status: { $in: ["pending_payment", "open"] },
+          "voiceNote.fileId": null,
+        },
+        { $set: { voiceNote: storedFile } },
+        { new: true, runValidators: true },
+      );
+      if (!updatedEvent) {
+        await deleteEventMediaFiles([storedFile.fileId]);
+        return res.status(409).json({ error: "Request changed while saving the voice message. Please retry." });
+      }
+      return res.json({ success: true, event: updatedEvent });
+    } catch (error) {
+      if (storedFile) {
+        try {
+          await deleteEventMediaFiles([storedFile.fileId]);
+        } catch (cleanupError) {
+          console.error("Could not clean up an incomplete event voice upload:", cleanupError.message);
+        }
+      }
+      return next(error);
+    }
+  },
+);
+
+router.get("/:id/attachments/:fileId", async (req, res, next) => {
+  try {
+    const accountId = getAccount(req);
+    if (!accountId) return res.status(401).json({ error: "Unauthorized" });
+    if (!mongoose.isValidObjectId(req.params.fileId)) {
+      return res.status(404).json({ error: "Document not found." });
+    }
+    const event = await Event.findById(req.params.id).select("patientId helperId status attachments");
+    if (!event || event.status === "completed" || event.status === "cancelled") {
+      return res.status(404).json({ error: "Document not found." });
+    }
+    const isPatient = event.patientId === accountId;
+    const isHelperWithAccess = event.helperId === accountId && event.status === "ongoing";
+    if (!isPatient && !isHelperWithAccess) {
+      return res.status(403).json({ error: "Supporting documents are available to the assigned helper after the start code is verified." });
+    }
+    const attachment = event.attachments.find(
+      (item) => String(item.fileId) === req.params.fileId,
+    );
+    if (!attachment) return res.status(404).json({ error: "Document not found." });
+    const media = await openEventMedia(attachment.fileId);
+    if (!media) return res.status(404).json({ error: "Document file is no longer available." });
+    return sendMedia(res, media, attachment.filename, "attachment", next);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get("/:id/voice-note", async (req, res, next) => {
+  try {
+    const accountId = getAccount(req);
+    if (!accountId) return res.status(401).json({ error: "Unauthorized" });
+    const event = await Event.findById(req.params.id).select("patientId helperId status voiceNote");
+    if (!event || event.status === "completed" || event.status === "cancelled") {
+      return res.status(404).json({ error: "Voice message not found." });
+    }
+    const isPatient = event.patientId === accountId;
+    const helper = isPatient
+      ? null
+      : await User.findOne({ accountId }).select("role isApproved");
+    const isApprovedHelper = Boolean(
+      helper?.role === "helper" &&
+      helper.isApproved &&
+      ((event.status === "open" && !event.helperId) ||
+        (event.helperId === accountId && ["accepted", "ongoing"].includes(event.status))),
+    );
+    if (!isPatient && !isApprovedHelper) {
+      return res.status(403).json({ error: "This voice message is not available to your account." });
+    }
+    if (!event.voiceNote?.fileId) return res.status(404).json({ error: "No voice message was recorded." });
+    if (!mongoose.isValidObjectId(event.voiceNote.fileId)) {
+      return res.status(404).json({ error: "Voice message not found." });
+    }
+    const media = await openEventMedia(event.voiceNote.fileId);
+    if (!media) return res.status(404).json({ error: "Voice message file is no longer available." });
+    return sendMedia(res, media, event.voiceNote.filename, "inline", next);
+  } catch (error) {
+    return next(error);
+  }
+});
+
 router.get("/open", async (req, res, next) => {
   try {
     const accountId = getAccount(req);
@@ -146,10 +406,8 @@ router.get("/open", async (req, res, next) => {
       return res.status(403).json({ error: "Your account is pending admin approval." });
     }
 
-    const events = await Event.find({ status: "open" })
-      .select("-meetingCode")
-      .sort({ date: 1 });
-    res.json({ success: true, events });
+    const events = await Event.find({ status: "open" }).sort({ date: 1 });
+    res.json({ success: true, events: events.map(safeEventForHelper) });
   } catch (error) {
     next(error);
   }
@@ -318,6 +576,7 @@ router.patch("/:id/complete", async (req, res, next) => {
       }
       return res.status(400).json({ error: "Start the request with the patient's code before completing it." });
     }
+    await removeEventMedia(event);
     const safeEvent = safeEventForHelper(event);
     emit(event.patientId, "event:completed", {
       message: "Your helper has marked the request as completed.",
@@ -409,6 +668,8 @@ router.post("/:id/cancel", async (req, res, next) => {
       { new: true },
     );
     if (!event) return res.status(409).json({ error: "Request status changed; reload and try again." });
+
+    await removeEventMedia(event);
 
     if (cancelledBy === "helper" && chargedTo && penaltyAmount > 0) {
       await User.updateOne({ accountId: chargedTo }, { $inc: { penaltyBalance: penaltyAmount } });

@@ -3,6 +3,8 @@ import { useAuth } from "../contexts/useAuth";
 import CancellationModal from "./CancellationModal";
 import EventTimer from "./EventTimer";
 import { formatDateTime } from "../utils/dateTime";
+import EventDocuments from "./EventDocuments";
+import ProtectedAudio from "./ProtectedAudio";
 
 const API_URL = "http://localhost:5000/api";
 
@@ -142,6 +144,10 @@ export default function HelperActiveJobs({
                   {job.requirements.map((requirement) => <span key={requirement}>{requirement}</span>)}
                 </div>
                 {job.status === "ongoing" && job.endsAt && <EventTimer endsAt={job.endsAt} />}
+                {job.voiceNote?.fileId && <ProtectedAudio eventId={job._id} />}
+                {job.status === "ongoing" && (
+                  <EventDocuments eventId={job._id} attachments={job.attachments} />
+                )}
                 {job.adminPenaltyAdjustmentReason && (
                   <p className="penalty-adjustment-note">
                     Admin penalty adjustment: {job.adminPenaltyAdjustmentAmount > 0 ? "+" : ""}₹{job.adminPenaltyAdjustmentAmount || 0}
